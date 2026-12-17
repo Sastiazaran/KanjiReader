@@ -120,6 +120,13 @@ describe('preguntas de significado y escritura', () => {
 })
 
 describe('preguntas de lectura', () => {
+  it('la pista no contiene la lectura que hay que adivinar', () => {
+    const question = buildQuestion(YAMA, 'reading-context', fullContext)!
+    expect(question.hint?.nudge).toBeTruthy()
+    expect(JSON.stringify(question.hint)).not.toContain(question.answerId)
+    expect(question.promptNote ?? '').not.toContain(question.answerId)
+  })
+
   it('pregunta la lectura dentro de una palabra concreta', () => {
     const question = buildQuestion(YAMA, 'reading-context', fullContext)!
     expect(['山', '火山']).toContain(question.prompt)

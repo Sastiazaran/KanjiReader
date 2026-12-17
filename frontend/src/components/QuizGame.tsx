@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { QuestionKind, QuizQuestion } from '../lib/quiz'
+import type { ReadingHint } from '../lib/reading-hint'
 import { MAX_HEARTS, xpForAnswer } from '../lib/game'
 import { recordAnswer } from '../lib/progress-service'
 import { playSfx } from '../lib/sfx'
@@ -30,6 +31,100 @@ type Phase = 'answering' | 'feedback'
  * Preguntas de lectura: la explicación es lo que de verdad se aprende, así que
  * se muestra también al acertar.
  */
+function hintIsUseful(hint: ReadingHint): boolean {
+  return Boolean(
+    hint.meaning || hint.nudge || hint.parts.some((part) => part.masked || part.reading),
+  )
+}
+
+/**
+ * Pista al estilo de un toque: el significado, las lecturas de los otros
+ * caracteres y la forma de la palabra. Cerrada hasta que se pide.
+ */
+function PromptWithHint({
+  prompt,
+  japanese,
+  hint,
+}: {
+  prompt: string
+  japanese: boolean
+  hint: ReadingHint
+}) {
+  const [pinned, setPinned] = useState(false)
+  const [hover, setHover] = useState(false)
+  const open = pinned || hover
+  const toggle = () => setPinned((value) => !value)
+
+  return (
+    <div
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="sound-hint"
+        onClick={toggle}
+        className={
+          japanese
+            ? 'text-7xl font-bold text-white'
+            : 'text-3xl font-extrabold text-white'
+        }
+        lang={japanese ? 'ja' : 'es'}
+      >
+        {prompt}
+      </button>
+      <div className="mt-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="sound-hint"
+          onClick={toggle}
+          className="pressable inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-extrabold text-violet-100 hover:bg-white/15"
+        >
+          <Icon name="sparkle" className="h-3.5 w-3.5" />
+          Pista
+        </button>
+      </div>
+      {open && (
+        <div
+          id="sound-hint"
+          role="note"
+          className="mx-auto mt-2 max-w-sm space-y-2 rounded-2xl bg-black/30 px-3 py-2.5 text-left"
+        >
+          {hint.meaning && (
+            <p className="text-sm text-white">
+              <span className="font-extrabold text-violet-200">Significa </span>
+              {hint.meaning}
+            </p>
+          )}
+          {hint.parts.length > 0 && (
+            <p className="text-2xl leading-[2.2] text-white" lang="ja">
+              {hint.parts.map((part, index) =>
+                part.masked || part.reading ? (
+                  <ruby key={`${part.char}-${index}`} className="mx-0.5">
+                    {part.char}
+                    <rt className="text-[11px] font-bold text-violet-200">
+                      {part.reading ?? '···'}
+                    </rt>
+                  </ruby>
+                ) : (
+                  <span key={`${part.char}-${index}`}>{part.char}</span>
+                ),
+              )}
+            </p>
+          )}
+          {hint.nudge && (
+            <p className="text-[13px] leading-relaxed text-amber-100/90">
+              {hint.nudge}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const EXPLAIN_ON_SUCCESS = new Set<QuestionKind>([
   'reading-context',
   'reading-type',
@@ -54,6 +149,7 @@ export function QuizGame({
   const [lastGain, setLastGain] = useState<number | null>(null)
 
   const question = questions[index]
+  const showHint = question?.hint != null && hintIsUseful(question.hint)
   const isCorrect = selectedId != null && selectedId === question?.answerId
   const progress = useMemo(
     () => (questions.length ? index / questions.length : 0),
@@ -181,6 +277,13 @@ export function QuizGame({
           <Furigana
             tokens={question.promptTokens}
             className="text-3xl sm:text-4xl"
+          />
+        ) : showHint && question.hint ? (
+          <PromptWithHint
+            key={question.id}
+            prompt={question.prompt}
+            japanese={question.promptIsJapanese}
+            hint={question.hint}
           />
         ) : (
           <p

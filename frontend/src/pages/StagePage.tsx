@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useKanjiData } from '../hooks/useKanjiData'
 import { buildQuiz, type QuizQuestion } from '../lib/quiz'
 import { stageTier, TIERS } from '../lib/difficulty'
@@ -11,13 +11,17 @@ import {
 } from '../lib/progress-service'
 import { QuizGame, type QuizSummary } from '../components/QuizGame'
 import { StoryCard } from '../components/StoryCard'
+import { KanjiSheetExtras } from '../components/KanjiSheetExtras'
 import { Icon } from '../components/ui/Icon'
 import { Stars } from '../components/ui/Stars'
+import {
+  PRACTICE_PARAM,
+  readCardIndex,
+  searchForCard,
+  searchForFullLesson,
+} from '../lib/lesson-nav'
 
 type Phase = 'learn' | 'quiz' | 'result'
-
-/** Search param that restores the learn-phase kanji card after leaving the stage. */
-const CARD_INDEX_PARAM = 'k'
 
 interface StageOutcome {
   stars: number
@@ -31,7 +35,7 @@ interface StageOutcome {
 export function StagePage() {
   const { stageId = '' } = useParams()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
   const {
     loading,
     getStage,
@@ -47,6 +51,8 @@ export function StagePage() {
   const [phase, setPhase] = useState<Phase>('learn')
   const [outcome, setOutcome] = useState<StageOutcome | null>(null)
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
+  const [sheetOpen, setSheetOpen] = useState(true)
+  const [practiceStartedFor, setPracticeStartedFor] = useState('')
 
   const stage = getStage(stageId)
   const world = stage ? getWorld(stage.worldId) : undefined
@@ -59,28 +65,26 @@ export function StagePage() {
     [stage, getKanjiById],
   )
 
-  const maxCardIndex = Math.max(0, stageKanjis.length - 1)
-  const parsedCard = Number(searchParams.get(CARD_INDEX_PARAM))
-  const cardIndex =
-    Number.isFinite(parsedCard) && parsedCard >= 0
-      ? Math.min(Math.floor(parsedCard), maxCardIndex)
-      : 0
+  const practiceOnly = useMemo(() => {
+    const params = new URLSearchParams(
+      location.search.startsWith('?') ? location.search.slice(1) : location.search,
+    )
+    return params.get(PRACTICE_PARAM) === '1'
+  }, [location.search])
 
-  const setCardIndex = useCallback(
+  const cardIndex = readCardIndex(location.search, stageKanjis.length)
+
+  const goToCard = useCallback(
     (next: number | ((current: number) => number)) => {
-      const raw = typeof next === 'function' ? next(cardIndex) : next
-      const clamped = Math.max(0, Math.min(Math.floor(raw), maxCardIndex))
-      setSearchParams(
-        (prev) => {
-          const params = new URLSearchParams(prev)
-          if (clamped <= 0) params.delete(CARD_INDEX_PARAM)
-          else params.set(CARD_INDEX_PARAM, String(clamped))
-          return params
-        },
+      const current = readCardIndex(location.search, stageKanjis.length)
+      const raw = typeof next === 'function' ? next(current) : next
+      const search = searchForCard(location.search, raw, stageKanjis.length)
+      navigate(
+        { pathname: `/etapa/${stageId}`, search: search.replace(/^\?/, '') },
         { replace: true },
       )
     },
-    [cardIndex, maxCardIndex, setSearchParams],
+    [location.search, navigate, stageId, stageKanjis.length],
   )
 
   // Al cambiar de carta, volver arriba para no quedarse a mitad del kanji anterior.
@@ -151,11 +155,41 @@ export function StagePage() {
     [stage],
   )
 
+  if (!practiceOnly && practiceStartedFor) {
+    setPracticeStartedFor('')
+  } else if (
+    practiceOnly &&
+    !loading &&
+    stage &&
+    stageKanjis.length > 0 &&
+    phase === 'learn' &&
+    practiceStartedFor !== stageId
+  ) {
+    setPracticeStartedFor(stageId)
+    setQuestions(
+      buildQuiz(
+        stageKanjis,
+        {
+          pool: kanjis,
+          vocabByKanjiId,
+          sentencesByKanjiId,
+          photosByKanjiId,
+        },
+        TIERS[tier].kinds,
+      ),
+    )
+    setPhase('quiz')
+  }
+
   const restart = useCallback(() => {
     setOutcome(null)
-    setCardIndex(0)
     setPhase('learn')
-  }, [setCardIndex])
+    const search = searchForFullLesson(location.search)
+    navigate(
+      { pathname: `/etapa/${stageId}`, search: search.replace(/^\?/, '') },
+      { replace: true },
+    )
+  }, [location.search, navigate, stageId])
 
   if (loading) return <p className="text-center text-[var(--muted)]">Cargando…</p>
   if (!stage || !world || stageKanjis.length === 0) {
@@ -169,12 +203,22 @@ export function StagePage() {
     )
   }
 
+  if (practiceOnly && phase === 'learn') {
+    return <p className="text-center text-[var(--muted)]">Cargando…</p>
+  }
+
   if (phase === 'quiz') {
+    if (questions.length === 0) {
+      return <p className="text-center text-[var(--muted)]">Cargando…</p>
+    }
     return (
       <QuizGame
         questions={questions}
         onFinish={handleFinish}
-        onQuit={() => setPhase('learn')}
+        onQuit={() => {
+          if (practiceOnly) navigate(`/mundo/${world.id}`)
+          else setPhase('learn')
+        }}
       />
     )
   }
@@ -276,33 +320,48 @@ export function StagePage() {
         <span className="text-xs text-[var(--muted)]">{TIERS[tier].subtitle}</span>
       </div>
 
+      <div className="flex justify-end">
+        <button
+          type="button"
+          aria-expanded={sheetOpen}
+          onClick={() => setSheetOpen((open) => !open)}
+          className="pressable rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-extrabold text-violet-100"
+        >
+          {sheetOpen ? 'Ocultar ficha' : 'Ver ficha completa'}
+        </button>
+      </div>
+
       <StoryCard
         key={kanji.id}
         kanji={kanji}
         mediaMap={mediaMap}
         vocab={vocabByKanjiId.get(kanji.id) ?? []}
         sentences={sentencesByKanjiId.get(kanji.id) ?? []}
-        detail={tier <= 1 ? 'basic' : 'full'}
-        showLink
-        returnTo={
-          cardIndex > 0
-            ? `/etapa/${stage.id}?${CARD_INDEX_PARAM}=${cardIndex}`
-            : `/etapa/${stage.id}`
-        }
+        detail={sheetOpen || tier > 1 ? 'full' : 'basic'}
       />
 
-      <div className="flex gap-3">
+      {sheetOpen && (
+        <KanjiSheetExtras
+          kanjiId={kanji.id}
+          vocab={vocabByKanjiId.get(kanji.id) ?? []}
+          photos={photosByKanjiId.get(kanji.id) ?? []}
+        />
+      )}
+
+      <div aria-hidden className="h-20" />
+
+      <div className="sticky bottom-24 z-20 -mx-1 flex gap-3 rounded-2xl bg-[#140f2d]/90 px-1 py-2 backdrop-blur">
         <button
           type="button"
           disabled={cardIndex === 0}
-          onClick={() => setCardIndex((i) => Math.max(0, i - 1))}
+          onClick={() => goToCard((i) => Math.max(0, i - 1))}
           className="pressable rounded-2xl border border-white/15 bg-white/5 px-5 py-3 font-bold text-white disabled:opacity-40"
         >
           Anterior
         </button>
         <button
           type="button"
-          onClick={() => (isLastCard ? startQuiz() : setCardIndex((i) => i + 1))}
+          onClick={() => (isLastCard ? startQuiz() : goToCard((i) => i + 1))}
           className="pressable flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 px-5 py-3 font-extrabold text-white shadow-lg shadow-emerald-500/30"
         >
           {isLastCard ? (
