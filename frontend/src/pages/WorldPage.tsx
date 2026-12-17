@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useKanjiData } from '../hooks/useKanjiData'
 import { useStageResults } from '../hooks/useGameState'
 import { THEME_GRADIENTS } from '../lib/game'
+import { PRACTICE_PARAM } from '../lib/lesson-nav'
 import { isStoryUnlocked, stagesClearedInWorld } from '../lib/stories'
 import { Icon } from '../components/ui/Icon'
 import { Stars } from '../components/ui/Stars'
@@ -161,6 +162,15 @@ export function WorldPage() {
                 </Link>
               ) : (
                 content
+              )}
+              {unlocked && (
+                <Link
+                  to={`/etapa/${stage.id}?${PRACTICE_PARAM}=1`}
+                  className="pressable mt-2 inline-flex items-center gap-2 rounded-2xl border border-emerald-300/30 bg-emerald-400/10 px-4 py-2 text-sm font-extrabold text-emerald-100"
+                >
+                  <Icon name="play" className="h-4 w-4" />
+                  {stars > 0 ? 'Repetir práctica' : 'Solo preguntas'}
+                </Link>
               )}
             </li>
           )

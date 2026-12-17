@@ -14,6 +14,7 @@ import {
   readingsToRomajiLine,
 } from '../lib/romaji'
 import { readingSamples } from '../lib/reading-samples'
+import { spanishWordMeaning } from '../lib/word-meaning'
 import { AudioPlayer } from './AudioPlayer'
 import { StrokeOrder } from './StrokeOrder'
 import { ReadingGuide } from './ReadingGuide'
@@ -170,7 +171,13 @@ export function StoryCard({
                 </span>
               )}
             </p>
-            <p className="text-xs text-[var(--muted)]">{example.glossary}</p>
+            <p className="text-xs text-[var(--muted)]">
+              {spanishWordMeaning(
+                example.expression,
+                example.reading,
+                example.glossary,
+              ) ?? example.glossary}
+            </p>
           </div>
           <AudioPlayer mp3Url={audioUrl} compact />
         </div>

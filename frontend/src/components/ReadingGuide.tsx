@@ -57,6 +57,9 @@ export function ReadingGuide({ kanji, samples, showRules }: ReadingGuideProps) {
                 {KIND_BADGE[sample.analysis.kind]}
               </span>
             </div>
+            {sample.gloss && (
+              <p className="mt-1 text-sm font-extrabold text-white">{sample.gloss}</p>
+            )}
             <p className="mt-1 text-[13px] leading-relaxed text-white/85">
               {sample.analysis.why}
             </p>
