@@ -8,6 +8,8 @@ import type {
 import { analyzeReading, type ReadingAnalysis } from './reading-type'
 import { toHiragana } from './kana'
 import { reviewTier, TIERS } from './difficulty'
+import { buildReadingHint, type ReadingHint } from './reading-hint'
+import { spanishWordMeaning } from './word-meaning'
 
 export type QuestionKind =
   | 'meaning'
@@ -42,6 +44,11 @@ export interface QuizQuestion {
   promptNote?: string | null
   /** Foto de Japón para las preguntas de calle. */
   imageSrc?: string | null
+  /**
+   * Pista opcional de las preguntas de lectura: significado, lecturas de los
+   * otros caracteres y la forma de la palabra. No incluye la respuesta.
+   */
+  hint?: ReadingHint | null
 }
 
 /** Datos disponibles para construir preguntas. */
@@ -123,23 +130,34 @@ interface WordSample {
 function wordSamples(kanji: KanjiRecord, context: QuizContext): WordSample[] {
   const samples: WordSample[] = []
 
+  const vocab = context.vocabByKanjiId.get(kanji.id) ?? []
+
   for (const sentence of context.sentencesByKanjiId.get(kanji.id) ?? []) {
     const target = sentence.tokens.find((token) => token.isTarget)
     if (!target?.reading) continue
+    const known =
+      vocab.find(
+        (word) =>
+          word.expression === target.surface && word.reading === target.reading,
+      ) ?? vocab.find((word) => word.expression === target.surface)
     samples.push({
       expression: target.surface,
       reading: target.reading,
-      gloss: null,
+      gloss: spanishWordMeaning(
+        target.surface,
+        target.reading,
+        known?.glossary ?? null,
+      ),
       analysis: analyzeReading(kanji, target.surface, target.reading),
     })
   }
 
-  for (const word of context.vocabByKanjiId.get(kanji.id) ?? []) {
+  for (const word of vocab) {
     if (!word.reading) continue
     samples.push({
       expression: word.expression,
       reading: word.reading,
-      gloss: word.glossary || null,
+      gloss: spanishWordMeaning(word.expression, word.reading, word.glossary),
       analysis: analyzeReading(kanji, word.expression, word.reading),
     })
   }
@@ -236,7 +254,17 @@ function buildReadingContextQuestion(
     answerId: answer,
     explanation: sample.analysis.why,
     storyHint: null,
-    promptNote: sample.gloss,
+    promptNote: null,
+    hint: buildReadingHint({
+      expression: sample.expression,
+      reading: sample.reading,
+      target: kanji.kanji,
+      answerReading: answer,
+      meaning: sample.gloss,
+      analysis: sample.analysis,
+      pool: context.pool,
+      revealKind: true,
+    }),
   }
 }
 
@@ -267,7 +295,17 @@ function buildReadingTypeQuestion(
     answerId: sample.analysis.kind,
     explanation: sample.analysis.why,
     storyHint: null,
-    promptNote: sample.gloss,
+    promptNote: null,
+    hint: buildReadingHint({
+      expression: sample.expression,
+      reading: sample.reading,
+      target: kanji.kanji,
+      answerReading: sample.analysis.readingInWord,
+      meaning: sample.gloss,
+      analysis: sample.analysis,
+      pool: context.pool,
+      revealKind: false,
+    }),
   }
 }
 
